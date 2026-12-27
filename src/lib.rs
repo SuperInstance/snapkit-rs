@@ -69,7 +69,11 @@ impl Snapshot {
 
     /// Merge two snapshots. On conflicting keys, `conflict_resolution` decides
     /// which value wins. Returns the merged snapshot and a list of conflicts.
-    pub fn merge(&self, other: &Snapshot, conflict_resolution: MergeStrategy) -> (Snapshot, Vec<MergeConflict>) {
+    pub fn merge(
+        &self,
+        other: &Snapshot,
+        conflict_resolution: MergeStrategy,
+    ) -> (Snapshot, Vec<MergeConflict>) {
         let mut merged = self.data.clone();
         let mut conflicts = Vec::new();
 
@@ -147,7 +151,10 @@ impl Snapshot {
         // Calculate count for each entry
         let all_keys: Vec<&String> = self.data.keys().collect();
         for entry in &mut entries {
-            let si = all_keys.iter().position(|k| **k == entry.start_key).unwrap();
+            let si = all_keys
+                .iter()
+                .position(|k| **k == entry.start_key)
+                .unwrap();
             let ei = all_keys.iter().position(|k| **k == entry.end_key).unwrap();
             entry.count = ei - si + 1;
         }
