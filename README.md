@@ -1,12 +1,12 @@
 # snapkit-rs
 
-Snapshot toolkit for Rust — capture, diff, merge, compress, and verify structured key-value state.
+Snapshot toolkit for Rust — capture, diff, merge, summarise, and check structured key-value state.
 
 ## Installation
 
 ```toml
 [dependencies]
-snapkit-rs = "0.1.0"
+snapkit-rs = "0.2"
 ```
 
 ## Quick Start
@@ -60,6 +60,8 @@ Three strategies: `KeepLeft`, `KeepRight`, `KeepBoth` (concatenates with `|`).
 
 ### Compress (Run-Length Encoding)
 
+A summary of runs of equal values. The keys inside a run are not kept.
+
 ```rust
 let snap = Snapshot::capture("s", map(&[("a", "X"), ("b", "X"), ("c", "X"), ("d", "Y")]));
 let entries = snap.compress();
@@ -68,6 +70,8 @@ let entries = snap.compress();
 ```
 
 ### Verify (Checksum Integrity)
+
+The checksum catches accidental changes. It is not a cryptographic hash.
 
 ```rust
 let snap = Snapshot::capture("s", map(&[("x", "1"), ("y", "2")]));
@@ -96,7 +100,7 @@ assert_eq!(result.keys_checked, 2);
 cargo test
 ```
 
-23 tests (19 unit + 4 integration).
+
 
 ## License
 

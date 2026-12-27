@@ -56,6 +56,7 @@ impl Snapshot {
 
     /// Produce a restored snapshot by applying `other`'s values on top of
     /// this snapshot, keeping any keys only in `self`.
+    /// `patch` laid over `self`. Keys that only `self` has are kept.
     pub fn restore(&self, patch: &Snapshot) -> Snapshot {
         let mut merged = self.data.clone();
         for (k, v) in &patch.data {
@@ -113,71 +114,43 @@ impl Snapshot {
     /// Compress a snapshot using run-length encoding for values.
     /// Consecutive keys that share the same value are grouped into ranges.
     /// Returns a vector of compressed entries.
+    /// Runs of equal values in key order. A summary: the keys inside a run are
+    /// not kept, so it cannot be turned back into a snapshot.
     pub fn compress(&self) -> Vec<CompressedEntry> {
-        if self.data.is_empty() {
-            return Vec::new();
-        }
-
-        let mut entries = Vec::new();
-        let keys: Vec<&String> = self.data.keys().collect();
-
-        let mut current_val = self.data[keys[0]].clone();
-        let mut start_key = keys[0].clone();
-        let mut end_key = keys[0].clone();
-
-        for key in &keys[1..] {
-            let val = &self.data[*key];
-            if val == &current_val {
-                end_key = (*key).clone();
-            } else {
-                entries.push(CompressedEntry {
-                    start_key: start_key.clone(),
-                    end_key: end_key.clone(),
-                    value: current_val.clone(),
-                    count: 1, // will fix below
-                });
-                current_val = val.clone();
-                start_key = (*key).clone();
-                end_key = (*key).clone();
+        let mut entries: Vec<CompressedEntry> = Vec::new();
+        for (key, value) in &self.data {
+            match entries.last_mut() {
+                Some(run) if run.value == *value => {
+                    run.end_key.clone_from(key);
+                    run.count += 1;
+                }
+                _ => entries.push(CompressedEntry {
+                    start_key: key.clone(),
+                    end_key: key.clone(),
+                    value: value.clone(),
+                    count: 1,
+                }),
             }
         }
-        entries.push(CompressedEntry {
-            start_key,
-            end_key,
-            value: current_val,
-            count: 0, // placeholder
-        });
-
-        // Calculate count for each entry
-        let all_keys: Vec<&String> = self.data.keys().collect();
-        for entry in &mut entries {
-            let si = all_keys
-                .iter()
-                .position(|k| **k == entry.start_key)
-                .unwrap();
-            let ei = all_keys.iter().position(|k| **k == entry.end_key).unwrap();
-            entry.count = ei - si + 1;
-        }
-
         entries
     }
 
-    /// Compute a checksum for the snapshot data (simple XOR-fold of byte values
-    /// combined with a hash of each key-value pair).
+    /// A 64-bit FNV-1a hash of the data (not of the label). It catches
+    /// accidental changes; it is not proof against someone forging a match.
     pub fn checksum(&self) -> u64 {
-        let mut hash: u64 = 0;
-        // Use a simple but deterministic hash
-        for (key, val) in &self.data {
-            hash = hash.wrapping_add(fnv1a_hash(key));
-            hash = hash.wrapping_add(fnv1a_hash(val));
-            hash = hash.wrapping_mul(0x5bd1e995);
-            hash ^= hash >> 15;
+        // Each string is preceded by its length, so that moving text between a
+        // key and a value changes the input.
+        let mut hash: u64 = 0xcbf29ce484222325;
+        for text in self.data.iter().flat_map(|(k, v)| [k, v]) {
+            let length = (text.len() as u64).to_le_bytes();
+            for byte in length.iter().chain(text.as_bytes()) {
+                hash ^= u64::from(*byte);
+                hash = hash.wrapping_mul(0x100000001b3);
+            }
         }
         hash
     }
 
-    /// Verify snapshot integrity. Computes a checksum and compares it to the
-    /// expected value.
     pub fn verify(&self, expected_checksum: u64) -> VerifyResult {
         let actual = self.checksum();
         VerifyResult {
@@ -190,15 +163,6 @@ impl Snapshot {
 }
 
 /// FNV-1a hash for a string.
-fn fnv1a_hash(s: &str) -> u64 {
-    let mut hash: u64 = 0xcbf29ce484222325;
-    for byte in s.bytes() {
-        hash ^= byte as u64;
-        hash = hash.wrapping_mul(0x100000001b3);
-    }
-    hash
-}
-
 // ---- Types ----
 
 #[derive(Debug, Clone, PartialEq)]
